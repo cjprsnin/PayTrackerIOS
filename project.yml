@@ -2,7 +2,7 @@ name: PayTracker
 options:
   bundleIdPrefix: com.example
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "27.0"
 targets:
   PayTracker:
     type: application
