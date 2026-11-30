@@ -1,0 +1,325 @@
+import SwiftUI
+
+struct OptTime: View {
+    @Binding var value: Date?
+
+    var body: some View {
+        if let v = value {
+            HStack(spacing: 4) {
+                DatePicker("", selection: Binding(get: { v }, set: { value = $0 }),
+                           displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                Button { value = nil } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            Button("Set") {
+                value = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+}
+
+struct ShiftRow: View {
+    let label: String
+    @Binding var tin: Date?
+    @Binding var tout: Date?
+
+    var body: some View {
+        HStack {
+            Text(label).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
+            Spacer()
+            OptTime(value: $tin)
+            OptTime(value: $tout)
+        }
+    }
+}
+
+struct ContentView: View {
+    @StateObject private var store = Store()
+    @State private var showClear = false
+    @State private var showSnapshotConfirm = false
+
+    func dateText(_ i: Int) -> String {
+        let d = Calendar.current.date(byAdding: .day, value: i, to: store.settings.weekStart) ?? store.settings.weekStart
+        return d.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    func detail(_ r: DayResult, monMult: Double, otMult: Double) -> String {
+        guard r.total > 0 else { return "No hours entered" }
+        var parts = ["\(hrs(r.total)) hrs"]
+        if r.dbl > 0 { parts.append("\(hrs(r.dbl)) at \(monMult)x") }
+        if r.regular > 0 { parts.append("\(hrs(r.regular)) regular") }
+        if r.over > 0 { parts.append("\(hrs(r.over)) at \(otMult)x") }
+        return parts.joined(separator: " | ")
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Estimated take-home pay").font(.subheadline).foregroundStyle(.secondary)
+                        Text(money(store.net))
+                            .font(.system(size: 40, weight: .heavy))
+                            .foregroundStyle(.green)
+                        Text("Gross \(money(store.gross))  |  Taxes \(money(store.taxes))  |  \(hrs(store.totalHours)) hrs")
+                            .font(.footnote)
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                ForEach(0..<6, id: \.self) { i in
+                    Section {
+                        ShiftRow(label: "1st shift", tin: $store.days[i].in1, tout: $store.days[i].out1)
+                        ShiftRow(label: "2nd shift", tin: $store.days[i].in2, tout: $store.days[i].out2)
+                        Text(detail(store.results[i], monMult: store.settings.monMult, otMult: store.settings.otMult))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } header: {
+                        HStack {
+                            Text("\(dayNames[i])  \(dateText(i))")
+                            Spacer()
+                            Text(money(store.results[i].pay)).fontWeight(.bold)
+                        }
+                        .font(.headline)
+                        .textCase(nil)
+                        .foregroundStyle(.primary)
+                    }
+                }
+
+                Section("Paycheck breakdown") {
+                    line("Gross pay", store.gross)
+                    line("Federal income tax", store.fed)
+                    line("Social Security", store.ss)
+                    line("Medicare", store.med)
+                    line("Illinois income tax", store.il)
+                    line("Total taxes", store.taxes)
+                    HStack {
+                        Text("Estimated take-home").fontWeight(.bold)
+                        Spacer()
+                        Text(money(store.net)).fontWeight(.bold)
+                    }
+                }
+
+                Section {
+                    NavigationLink {
+                        SnapshotListView(store: store)
+                    } label: {
+                        HStack {
+                            Text("Previous weeks")
+                            Spacer()
+                            if !store.snapshots.isEmpty {
+                                Text("\(store.snapshots.count)")
+                                    .foregroundStyle(.secondary)
+                                    .font(.subheadline)
+                            }
+                        }
+                    }
+
+                    Button("Save week snapshot…") { showSnapshotConfirm = true }
+
+                    NavigationLink("Rate, overtime rules and tax rates") {
+                        SettingsView(store: store)
+                    }
+                    Button("Clear this week's times", role: .destructive) { showClear = true }
+                } footer: {
+                    Text("Save a snapshot before clearing or starting a new week so you can verify hours against your paycheck. Unpaid breaks are not subtracted: use the 2nd shift for time after a break. Federal withholding is an estimate. Everything is saved on this device only.")
+                }
+            }
+            .navigationTitle("Pay Tracker")
+            .confirmationDialog("Clear all times for this week?", isPresented: $showClear, titleVisibility: .visible) {
+                Button("Clear times", role: .destructive) { store.clearTimes() }
+            }
+            .confirmationDialog("Save this week?", isPresented: $showSnapshotConfirm, titleVisibility: .visible) {
+                Button("Save snapshot only") { store.saveSnapshot() }
+                Button("Save & start next week") { store.saveSnapshotAndAdvance() }
+            } message: {
+                Text("Keeps the hours and pay numbers so you can check them when you get paid. “Save & start next week” also advances the week date and clears the times.")
+            }
+        }
+    }
+
+    func line(_ label: String, _ v: Double) -> some View {
+        HStack { Text(label); Spacer(); Text(money(v)) }
+    }
+}
+
+// MARK: - Previous weeks
+
+struct SnapshotListView: View {
+    @ObservedObject var store: Store
+
+    var body: some View {
+        List {
+            if store.snapshots.isEmpty {
+                ContentUnavailableView(
+                    "No snapshots yet",
+                    systemImage: "calendar.badge.clock",
+                    description: Text("When the week is done, use “Save week snapshot” on the main screen so you can verify hours against your paycheck.")
+                )
+            } else {
+                ForEach(store.snapshots) { snap in
+                    NavigationLink {
+                        SnapshotDetailView(snap: snap)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(weekLabel(snap.weekStart)).font(.headline)
+                            Text("\(hrs(snap.totalHours)) hrs  ·  Gross \(money(snap.gross))  ·  Net \(money(snap.net))")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+                .onDelete { indexSet in
+                    for i in indexSet {
+                        store.deleteSnapshot(store.snapshots[i].id)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Previous weeks")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct SnapshotDetailView: View {
+    let snap: WeekSnapshot
+
+    func dateText(_ i: Int) -> String {
+        let d = Calendar.current.date(byAdding: .day, value: i, to: snap.weekStart) ?? snap.weekStart
+        return d.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    func detail(_ r: DayResult) -> String {
+        guard r.total > 0 else { return "No hours entered" }
+        var parts = ["\(hrs(r.total)) hrs"]
+        if r.dbl > 0 { parts.append("\(hrs(r.dbl)) at \(snap.monMult)x") }
+        if r.regular > 0 { parts.append("\(hrs(r.regular)) regular") }
+        if r.over > 0 { parts.append("\(hrs(r.over)) at \(snap.otMult)x") }
+        return parts.joined(separator: " | ")
+    }
+
+    func timeRange(_ a: Date?, _ b: Date?) -> String {
+        guard let a, let b else { return "—" }
+        let f = Date.FormatStyle(date: .omitted, time: .shortened)
+        return "\(a.formatted(f)) – \(b.formatted(f))"
+    }
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Take-home (estimate)").font(.subheadline).foregroundStyle(.secondary)
+                    Text(money(snap.net))
+                        .font(.system(size: 36, weight: .heavy))
+                        .foregroundStyle(.green)
+                    Text("Gross \(money(snap.gross))  |  Taxes \(money(snap.taxes))  |  \(hrs(snap.totalHours)) hrs")
+                        .font(.footnote)
+                }
+                .padding(.vertical, 4)
+            }
+
+            ForEach(0..<6, id: \.self) { i in
+                let r = snap.results[i]
+                let day = snap.days[i]
+                Section {
+                    HStack {
+                        Text("1st shift").foregroundStyle(.secondary)
+                        Spacer()
+                        Text(timeRange(day.in1, day.out1)).monospacedDigit()
+                    }
+                    HStack {
+                        Text("2nd shift").foregroundStyle(.secondary)
+                        Spacer()
+                        Text(timeRange(day.in2, day.out2)).monospacedDigit()
+                    }
+                    Text(detail(r)).font(.footnote).foregroundStyle(.secondary)
+                } header: {
+                    HStack {
+                        Text("\(dayNames[i])  \(dateText(i))")
+                        Spacer()
+                        Text(money(r.pay)).fontWeight(.bold)
+                    }
+                    .font(.headline)
+                    .textCase(nil)
+                    .foregroundStyle(.primary)
+                }
+            }
+
+            Section("Paycheck breakdown") {
+                line("Gross pay", snap.gross)
+                line("Federal income tax", snap.gross * snap.fedPct / 100)
+                line("Social Security", snap.gross * snap.ssPct / 100)
+                line("Medicare", snap.gross * snap.medPct / 100)
+                line("Illinois income tax", snap.gross * snap.ilPct / 100)
+                line("Total taxes", snap.taxes)
+                HStack {
+                    Text("Estimated take-home").fontWeight(.bold)
+                    Spacer()
+                    Text(money(snap.net)).fontWeight(.bold)
+                }
+            }
+
+            Section("Rates used") {
+                line("Hourly rate", snap.rate)
+                HStack {
+                    Text("OT rules")
+                    Spacer()
+                    Text("\(hrs(snap.singleLimit)) / \(hrs(snap.doubleLimit)) · \(snap.otMult)x · Mon \(snap.monMult)x")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .navigationTitle(weekLabel(snap.weekStart))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    func line(_ label: String, _ v: Double) -> some View {
+        HStack { Text(label); Spacer(); Text(money(v)) }
+    }
+}
+
+struct NumRow: View {
+    let label: String
+    @Binding var value: Double
+    var body: some View {
+        HStack {
+            Text(label)
+            Spacer()
+            TextField("0", value: $value, format: .number)
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 90)
+        }
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var store: Store
+
+    var body: some View {
+        Form {
+            Section("Pay") {
+                NumRow(label: "Hourly rate ($)", value: $store.settings.rate)
+                DatePicker("Week starting (Monday)", selection: $store.settings.weekStart, displayedComponents: .date)
+            }
+            Section("Overtime rules") {
+                NumRow(label: "Hours before OT, single shift", value: $store.settings.singleLimit)
+                NumRow(label: "Hours before OT, double shift (total)", value: $store.settings.doubleLimit)
+                NumRow(label: "Overtime multiplier", value: $store.settings.otMult)
+                NumRow(label: "Monday multiplier (1st shift)", value: $store.settings.monMult)
+            }
+            Section("Tax rates (%)") {
+                NumRow(label: "Illinois income tax", value: $store.settings.ilPct)
+                NumRow(label: "Social Security", value: $store.settings.ssPct)
+                NumRow(label: "Medicare", value: $store.settings.medPct)
+                NumRow(label: "Federal withholding (estimate)", value: $store.settings.fedPct)
+            }
+        }
+        .navigationTitle("Settings")
+    }
+}
