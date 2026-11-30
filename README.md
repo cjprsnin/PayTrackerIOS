@@ -11,6 +11,6 @@ SwiftUI app. Enter clock-in/out for up to two shifts per day (Mon-Sat); it works
 4. Sideload it with AltStore or Sideloadly using your Apple ID. It is unsigned, and they sign it for you.
 
 ## Notes
-- Requires iOS 16 or later.
+- Requires iOS 17 or later.
 - Free Apple IDs expire sideloaded apps after 7 days; AltStore can refresh them.
 - Rules are in `PayTracker/Models.swift` (`compute`) if you need to change them.
