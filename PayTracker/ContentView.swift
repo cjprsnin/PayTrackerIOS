@@ -72,16 +72,41 @@ struct ContentView: View {
                 }
 
                 ForEach(0..<6, id: \.self) { i in
+                    let r = store.results[i]
                     Section {
+                        HStack {
+                            Text("Day total")
+                            Spacer()
+                            Text("\(hrs(r.total)) hrs")
+                                .fontWeight(.semibold)
+                                .monospacedDigit()
+                        }
+                        .foregroundStyle(r.total > 0 ? .primary : .secondary)
+
                         ShiftRow(label: "1st shift", tin: $store.days[i].in1, tout: $store.days[i].out1)
                         ShiftRow(label: "2nd shift", tin: $store.days[i].in2, tout: $store.days[i].out2)
-                        Text(detail(store.results[i], monMult: store.settings.monMult, otMult: store.settings.otMult))
+
+                        HStack {
+                            Text("Day total")
+                            Spacer()
+                            Text("\(hrs(r.total)) hrs")
+                                .fontWeight(.semibold)
+                                .monospacedDigit()
+                        }
+                        .foregroundStyle(r.total > 0 ? .primary : .secondary)
+
+                        Text(detail(r, monMult: store.settings.monMult, otMult: store.settings.otMult))
                             .font(.footnote).foregroundStyle(.secondary)
                     } header: {
                         HStack {
                             Text("\(dayNames[i])  \(dateText(i))")
                             Spacer()
-                            Text(money(store.results[i].pay)).fontWeight(.bold)
+                            if r.total > 0 {
+                                Text("\(hrs(r.total)) hrs")
+                                    .foregroundStyle(.secondary)
+                                    .fontWeight(.regular)
+                            }
+                            Text(money(r.pay)).fontWeight(.bold)
                         }
                         .font(.headline)
                         .textCase(nil)
@@ -227,6 +252,15 @@ struct SnapshotDetailView: View {
                 let day = snap.days[i]
                 Section {
                     HStack {
+                        Text("Day total")
+                        Spacer()
+                        Text("\(hrs(r.total)) hrs")
+                            .fontWeight(.semibold)
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(r.total > 0 ? .primary : .secondary)
+
+                    HStack {
                         Text("1st shift").foregroundStyle(.secondary)
                         Spacer()
                         Text(timeRange(day.in1, day.out1)).monospacedDigit()
@@ -236,11 +270,26 @@ struct SnapshotDetailView: View {
                         Spacer()
                         Text(timeRange(day.in2, day.out2)).monospacedDigit()
                     }
+
+                    HStack {
+                        Text("Day total")
+                        Spacer()
+                        Text("\(hrs(r.total)) hrs")
+                            .fontWeight(.semibold)
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(r.total > 0 ? .primary : .secondary)
+
                     Text(detail(r)).font(.footnote).foregroundStyle(.secondary)
                 } header: {
                     HStack {
                         Text("\(dayNames[i])  \(dateText(i))")
                         Spacer()
+                        if r.total > 0 {
+                            Text("\(hrs(r.total)) hrs")
+                                .foregroundStyle(.secondary)
+                                .fontWeight(.regular)
+                        }
                         Text(money(r.pay)).fontWeight(.bold)
                     }
                     .font(.headline)
