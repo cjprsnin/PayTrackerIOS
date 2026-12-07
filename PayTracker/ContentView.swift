@@ -15,7 +15,7 @@ struct OptTime: View {
             }
         } else {
             Button("Set") {
-                value = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())
+                value = Date()
             }
             .buttonStyle(.bordered)
         }
