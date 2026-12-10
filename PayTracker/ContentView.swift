@@ -42,9 +42,17 @@ struct ContentView: View {
     @State private var showClear = false
     @State private var showSnapshotConfirm = false
 
+    func dayDate(_ i: Int) -> Date {
+        Calendar.current.date(byAdding: .day, value: i, to: store.settings.weekStart) ?? store.settings.weekStart
+    }
+
     func dateText(_ i: Int) -> String {
-        let d = Calendar.current.date(byAdding: .day, value: i, to: store.settings.weekStart) ?? store.settings.weekStart
-        return d.formatted(.dateTime.month(.abbreviated).day())
+        dayDate(i).formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    /// True once the calendar day is over (before today).
+    func isPastDay(_ i: Int) -> Bool {
+        Calendar.current.startOfDay(for: dayDate(i)) < Calendar.current.startOfDay(for: Date())
     }
 
     func detail(_ r: DayResult, monMult: Double, otMult: Double) -> String {
@@ -54,6 +62,35 @@ struct ContentView: View {
         if r.regular > 0 { parts.append("\(hrs(r.regular)) regular") }
         if r.over > 0 { parts.append("\(hrs(r.over)) at \(otMult)x") }
         return parts.joined(separator: " | ")
+    }
+
+    @ViewBuilder
+    func daySummaryRows(day: DayEntry, r: DayResult) -> some View {
+        HStack {
+            Text("Start at")
+            Spacer()
+            Text(timeOnly(day.dayStart)).monospacedDigit()
+        }
+        .foregroundStyle(day.dayStart != nil ? .primary : .secondary)
+
+        HStack {
+            Text("End at")
+            Spacer()
+            Text(timeOnly(day.dayEnd)).monospacedDigit()
+        }
+        .foregroundStyle(day.dayEnd != nil ? .primary : .secondary)
+
+        HStack {
+            Text("Day total")
+            Spacer()
+            Text("\(hrs(r.total)) hrs")
+                .fontWeight(.semibold)
+                .monospacedDigit()
+        }
+        .foregroundStyle(r.total > 0 ? .primary : .secondary)
+
+        Text(detail(r, monMult: store.settings.monMult, otMult: store.settings.otMult))
+            .font(.footnote).foregroundStyle(.secondary)
     }
 
     var body: some View {
@@ -73,33 +110,33 @@ struct ContentView: View {
 
                 ForEach(0..<6, id: \.self) { i in
                     let r = store.results[i]
+                    let day = store.days[i]
+                    let past = isPastDay(i)
                     Section {
-                        HStack {
-                            Text("Day total")
-                            Spacer()
-                            Text("\(hrs(r.total)) hrs")
-                                .fontWeight(.semibold)
-                                .monospacedDigit()
+                        if past {
+                            // Past day: collapsed summary; expand to edit if needed
+                            daySummaryRows(day: day, r: r)
+                            DisclosureGroup("Edit times") {
+                                ShiftRow(label: "1st shift", tin: $store.days[i].in1, tout: $store.days[i].out1)
+                                ShiftRow(label: "2nd shift", tin: $store.days[i].in2, tout: $store.days[i].out2)
+                            }
+                            .font(.subheadline)
+                        } else {
+                            // Today or future: full entry
+                            daySummaryRows(day: day, r: r)
+                            ShiftRow(label: "1st shift", tin: $store.days[i].in1, tout: $store.days[i].out1)
+                            ShiftRow(label: "2nd shift", tin: $store.days[i].in2, tout: $store.days[i].out2)
+                            daySummaryRows(day: day, r: r)
                         }
-                        .foregroundStyle(r.total > 0 ? .primary : .secondary)
-
-                        ShiftRow(label: "1st shift", tin: $store.days[i].in1, tout: $store.days[i].out1)
-                        ShiftRow(label: "2nd shift", tin: $store.days[i].in2, tout: $store.days[i].out2)
-
-                        HStack {
-                            Text("Day total")
-                            Spacer()
-                            Text("\(hrs(r.total)) hrs")
-                                .fontWeight(.semibold)
-                                .monospacedDigit()
-                        }
-                        .foregroundStyle(r.total > 0 ? .primary : .secondary)
-
-                        Text(detail(r, monMult: store.settings.monMult, otMult: store.settings.otMult))
-                            .font(.footnote).foregroundStyle(.secondary)
                     } header: {
                         HStack {
                             Text("\(dayNames[i])  \(dateText(i))")
+                            if past {
+                                Text("· done")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fontWeight(.regular)
+                            }
                             Spacer()
                             if r.total > 0 {
                                 Text("\(hrs(r.total)) hrs")
@@ -252,6 +289,20 @@ struct SnapshotDetailView: View {
                 let day = snap.days[i]
                 Section {
                     HStack {
+                        Text("Start at")
+                        Spacer()
+                        Text(timeOnly(day.dayStart)).monospacedDigit()
+                    }
+                    .foregroundStyle(day.dayStart != nil ? .primary : .secondary)
+
+                    HStack {
+                        Text("End at")
+                        Spacer()
+                        Text(timeOnly(day.dayEnd)).monospacedDigit()
+                    }
+                    .foregroundStyle(day.dayEnd != nil ? .primary : .secondary)
+
+                    HStack {
                         Text("Day total")
                         Spacer()
                         Text("\(hrs(r.total)) hrs")
@@ -270,6 +321,20 @@ struct SnapshotDetailView: View {
                         Spacer()
                         Text(timeRange(day.in2, day.out2)).monospacedDigit()
                     }
+
+                    HStack {
+                        Text("Start at")
+                        Spacer()
+                        Text(timeOnly(day.dayStart)).monospacedDigit()
+                    }
+                    .foregroundStyle(day.dayStart != nil ? .primary : .secondary)
+
+                    HStack {
+                        Text("End at")
+                        Spacer()
+                        Text(timeOnly(day.dayEnd)).monospacedDigit()
+                    }
+                    .foregroundStyle(day.dayEnd != nil ? .primary : .secondary)
 
                     HStack {
                         Text("Day total")
