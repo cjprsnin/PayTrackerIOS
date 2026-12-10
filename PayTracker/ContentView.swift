@@ -64,8 +64,28 @@ struct ContentView: View {
         return parts.joined(separator: " | ")
     }
 
+    /// Hours from Monday through the day *before* index `i`.
+    func runningBefore(_ i: Int) -> Double {
+        store.results.prefix(i).reduce(0) { $0 + $1.total }
+    }
+
+    /// Hours from Monday through day `i` inclusive.
+    func runningThrough(_ i: Int) -> Double {
+        store.results.prefix(i + 1).reduce(0) { $0 + $1.total }
+    }
+
     @ViewBuilder
-    func daySummaryRows(day: DayEntry, r: DayResult) -> some View {
+    func daySummaryRows(day: DayEntry, r: DayResult, index: Int, showRunningBookends: Bool) -> some View {
+        if showRunningBookends {
+            HStack {
+                Text("Week so far")
+                Spacer()
+                Text("\(hrs(runningBefore(index))) hrs")
+                    .monospacedDigit()
+            }
+            .foregroundStyle(.secondary)
+        }
+
         HStack {
             Text("Start at")
             Spacer()
@@ -91,6 +111,17 @@ struct ContentView: View {
 
         Text(detail(r, monMult: store.settings.monMult, otMult: store.settings.otMult))
             .font(.footnote).foregroundStyle(.secondary)
+
+        if showRunningBookends {
+            HStack {
+                Text("Running total")
+                Spacer()
+                Text("\(hrs(runningThrough(index))) hrs")
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(runningThrough(index) > 0 ? .primary : .secondary)
+        }
     }
 
     var body: some View {
@@ -114,19 +145,26 @@ struct ContentView: View {
                     let past = isPastDay(i)
                     Section {
                         if past {
-                            // Past day: collapsed summary; expand to edit if needed
-                            daySummaryRows(day: day, r: r)
+                            // Past day: summary with running total; expand to edit if needed
+                            daySummaryRows(day: day, r: r, index: i, showRunningBookends: true)
                             DisclosureGroup("Edit times") {
                                 ShiftRow(label: "1st shift", tin: $store.days[i].in1, tout: $store.days[i].out1)
                                 ShiftRow(label: "2nd shift", tin: $store.days[i].in2, tout: $store.days[i].out2)
                             }
                             .font(.subheadline)
                         } else {
-                            // Today or future: full entry
-                            daySummaryRows(day: day, r: r)
+                            // Today or future: full entry with running total at start and end
+                            daySummaryRows(day: day, r: r, index: i, showRunningBookends: true)
                             ShiftRow(label: "1st shift", tin: $store.days[i].in1, tout: $store.days[i].out1)
                             ShiftRow(label: "2nd shift", tin: $store.days[i].in2, tout: $store.days[i].out2)
-                            daySummaryRows(day: day, r: r)
+                            HStack {
+                                Text("Running total")
+                                Spacer()
+                                Text("\(hrs(runningThrough(i))) hrs")
+                                    .fontWeight(.semibold)
+                                    .monospacedDigit()
+                            }
+                            .foregroundStyle(runningThrough(i) > 0 ? .primary : .secondary)
                         }
                     } header: {
                         HStack {
@@ -270,6 +308,14 @@ struct SnapshotDetailView: View {
         return "\(a.formatted(f)) – \(b.formatted(f))"
     }
 
+    func runningBefore(_ i: Int) -> Double {
+        snap.results.prefix(i).reduce(0) { $0 + $1.total }
+    }
+
+    func runningThrough(_ i: Int) -> Double {
+        snap.results.prefix(i + 1).reduce(0) { $0 + $1.total }
+    }
+
     var body: some View {
         List {
             Section {
@@ -288,6 +334,14 @@ struct SnapshotDetailView: View {
                 let r = snap.results[i]
                 let day = snap.days[i]
                 Section {
+                    HStack {
+                        Text("Week so far")
+                        Spacer()
+                        Text("\(hrs(runningBefore(i))) hrs")
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(.secondary)
+
                     HStack {
                         Text("Start at")
                         Spacer()
@@ -322,30 +376,16 @@ struct SnapshotDetailView: View {
                         Text(timeRange(day.in2, day.out2)).monospacedDigit()
                     }
 
-                    HStack {
-                        Text("Start at")
-                        Spacer()
-                        Text(timeOnly(day.dayStart)).monospacedDigit()
-                    }
-                    .foregroundStyle(day.dayStart != nil ? .primary : .secondary)
+                    Text(detail(r)).font(.footnote).foregroundStyle(.secondary)
 
                     HStack {
-                        Text("End at")
+                        Text("Running total")
                         Spacer()
-                        Text(timeOnly(day.dayEnd)).monospacedDigit()
-                    }
-                    .foregroundStyle(day.dayEnd != nil ? .primary : .secondary)
-
-                    HStack {
-                        Text("Day total")
-                        Spacer()
-                        Text("\(hrs(r.total)) hrs")
+                        Text("\(hrs(runningThrough(i))) hrs")
                             .fontWeight(.semibold)
                             .monospacedDigit()
                     }
-                    .foregroundStyle(r.total > 0 ? .primary : .secondary)
-
-                    Text(detail(r)).font(.footnote).foregroundStyle(.secondary)
+                    .foregroundStyle(runningThrough(i) > 0 ? .primary : .secondary)
                 } header: {
                     HStack {
                         Text("\(dayNames[i])  \(dateText(i))")
