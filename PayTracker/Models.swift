@@ -7,6 +7,16 @@ struct DayEntry: Codable, Equatable {
     var out1: Date? = nil
     var in2: Date? = nil
     var out2: Date? = nil
+
+    /// Earliest clock-in of the day (1st or 2nd shift).
+    var dayStart: Date? {
+        [in1, in2].compactMap { $0 }.min()
+    }
+
+    /// Latest clock-out of the day (1st or 2nd shift).
+    var dayEnd: Date? {
+        [out1, out2].compactMap { $0 }.max()
+    }
 }
 
 struct Settings: Codable, Equatable {
@@ -202,6 +212,10 @@ final class Store: ObservableObject {
 
 func money(_ v: Double) -> String { v.formatted(.currency(code: "USD")) }
 func hrs(_ v: Double) -> String { String(format: "%.2f", v) }
+func timeOnly(_ d: Date?) -> String {
+    guard let d else { return "—" }
+    return d.formatted(Date.FormatStyle(date: .omitted, time: .shortened))
+}
 
 func weekLabel(_ start: Date) -> String {
     let end = Calendar.current.date(byAdding: .day, value: 5, to: start) ?? start
