@@ -75,30 +75,14 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    func daySummaryRows(day: DayEntry, r: DayResult, index: Int, showRunningBookends: Bool) -> some View {
-        if showRunningBookends {
-            HStack {
-                Text("Week so far")
-                Spacer()
-                Text("\(hrs(runningBefore(index))) hrs")
-                    .monospacedDigit()
-            }
-            .foregroundStyle(.secondary)
-        }
-
+    func daySummaryRows(r: DayResult, index: Int) -> some View {
         HStack {
-            Text("Start at")
+            Text("Week so far")
             Spacer()
-            Text(timeOnly(day.dayStart)).monospacedDigit()
+            Text("\(hrs(runningBefore(index))) hrs")
+                .monospacedDigit()
         }
-        .foregroundStyle(day.dayStart != nil ? .primary : .secondary)
-
-        HStack {
-            Text("End at")
-            Spacer()
-            Text(timeOnly(day.dayEnd)).monospacedDigit()
-        }
-        .foregroundStyle(day.dayEnd != nil ? .primary : .secondary)
+        .foregroundStyle(.secondary)
 
         HStack {
             Text("Day total")
@@ -112,16 +96,14 @@ struct ContentView: View {
         Text(detail(r, monMult: store.settings.monMult, otMult: store.settings.otMult))
             .font(.footnote).foregroundStyle(.secondary)
 
-        if showRunningBookends {
-            HStack {
-                Text("Running total")
-                Spacer()
-                Text("\(hrs(runningThrough(index))) hrs")
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
-            }
-            .foregroundStyle(runningThrough(index) > 0 ? .primary : .secondary)
+        HStack {
+            Text("Running total")
+            Spacer()
+            Text("\(hrs(runningThrough(index))) hrs")
+                .fontWeight(.semibold)
+                .monospacedDigit()
         }
+        .foregroundStyle(runningThrough(index) > 0 ? .primary : .secondary)
     }
 
     var body: some View {
@@ -141,22 +123,37 @@ struct ContentView: View {
 
                 ForEach(0..<6, id: \.self) { i in
                     let r = store.results[i]
-                    let day = store.days[i]
                     let past = isPastDay(i)
                     Section {
                         if past {
-                            // Past day: summary with running total; expand to edit if needed
-                            daySummaryRows(day: day, r: r, index: i, showRunningBookends: true)
+                            // Past day: hours summary; expand to edit if needed
+                            daySummaryRows(r: r, index: i)
                             DisclosureGroup("Edit times") {
                                 ShiftRow(label: "1st shift", tin: $store.days[i].in1, tout: $store.days[i].out1)
                                 ShiftRow(label: "2nd shift", tin: $store.days[i].in2, tout: $store.days[i].out2)
                             }
                             .font(.subheadline)
                         } else {
-                            // Today or future: full entry with running total at start and end
-                            daySummaryRows(day: day, r: r, index: i, showRunningBookends: true)
+                            // Today or future: shifts + running totals
+                            HStack {
+                                Text("Week so far")
+                                Spacer()
+                                Text("\(hrs(runningBefore(i))) hrs")
+                                    .monospacedDigit()
+                            }
+                            .foregroundStyle(.secondary)
                             ShiftRow(label: "1st shift", tin: $store.days[i].in1, tout: $store.days[i].out1)
                             ShiftRow(label: "2nd shift", tin: $store.days[i].in2, tout: $store.days[i].out2)
+                            HStack {
+                                Text("Day total")
+                                Spacer()
+                                Text("\(hrs(r.total)) hrs")
+                                    .fontWeight(.semibold)
+                                    .monospacedDigit()
+                            }
+                            .foregroundStyle(r.total > 0 ? .primary : .secondary)
+                            Text(detail(r, monMult: store.settings.monMult, otMult: store.settings.otMult))
+                                .font(.footnote).foregroundStyle(.secondary)
                             HStack {
                                 Text("Running total")
                                 Spacer()
