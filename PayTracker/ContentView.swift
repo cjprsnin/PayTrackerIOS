@@ -41,6 +41,7 @@ struct ContentView: View {
     @StateObject private var store = Store()
     @State private var showClear = false
     @State private var showSnapshotConfirm = false
+    @State private var showSetup = false
 
     func dayDate(_ i: Int) -> Date {
         Calendar.current.date(byAdding: .day, value: i, to: store.settings.weekStart) ?? store.settings.weekStart
@@ -188,11 +189,15 @@ struct ContentView: View {
 
                 Section("Paycheck breakdown") {
                     line("Gross pay", store.gross)
+                    if store.preTax401k > 0 { line("401(k) pre-tax", -store.preTax401k) }
                     line("Federal income tax", store.fed)
                     line("Social Security", store.ss)
                     line("Medicare", store.med)
                     line("Illinois income tax", store.il)
                     line("Total taxes", store.taxes)
+                    if store.roth > 0 { line("Roth 401(k)", -store.roth) }
+                    if store.stock > 0 { line("Stock purchase", -store.stock) }
+                    if store.dues > 0 { line("Dues / other", -store.dues) }
                     HStack {
                         Text("Estimated take-home").fontWeight(.bold)
                         Spacer()
@@ -217,12 +222,13 @@ struct ContentView: View {
 
                     Button("Save week snapshot…") { showSnapshotConfirm = true }
 
-                    NavigationLink("Rate, overtime rules and tax rates") {
+                    NavigationLink("Rate, schedule, taxes & deductions") {
                         SettingsView(store: store)
                     }
+                    Button("Run setup wizard…") { showSetup = true }
                     Button("Clear this week's times", role: .destructive) { showClear = true }
                 } footer: {
-                    Text("Save a snapshot before clearing or starting a new week so you can verify hours against your paycheck. Unpaid breaks are not subtracted: use the 2nd shift for time after a break. Federal withholding is an estimate. Everything is saved on this device only.")
+                    Text("Save a snapshot before clearing or starting a new week so you can verify hours against your paycheck. Unpaid breaks are not subtracted: use the 2nd shift for time after a break. Calibrate taxes from a real paycheck in Settings. Everything is saved on this device only.")
                 }
             }
             .navigationTitle("Pay Tracker")
@@ -234,6 +240,16 @@ struct ContentView: View {
                 Button("Save & start next week") { store.saveSnapshotAndAdvance() }
             } message: {
                 Text("Keeps the hours and pay numbers so you can check them when you get paid. “Save & start next week” also advances the week date and clears the times.")
+            }
+            .sheet(isPresented: $showSetup) {
+                NavigationStack {
+                    SetupWizardView(store: store, isPresented: $showSetup)
+                }
+            }
+            .onAppear {
+                if !store.settings.setupDone {
+                    showSetup = true
+                }
             }
         }
     }
@@ -458,6 +474,21 @@ struct SettingsView: View {
                 NumRow(label: "Hourly rate ($)", value: $store.settings.rate)
                 DatePicker("Week starting (Monday)", selection: $store.settings.weekStart, displayedComponents: .date)
             }
+            Section("Schedule") {
+                Picker("OT pattern", selection: $store.settings.scheduleMode) {
+                    ForEach(ScheduleMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .onChange(of: store.settings.scheduleMode) { _, mode in
+                    var s = store.settings
+                    mode.applyDefaults(to: &s)
+                    store.settings = s
+                }
+                Text(store.settings.scheduleMode.detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             Section("Overtime rules") {
                 NumRow(label: "Hours before OT, single shift", value: $store.settings.singleLimit)
                 NumRow(label: "Hours before OT, double shift (total)", value: $store.settings.doubleLimit)
@@ -469,8 +500,167 @@ struct SettingsView: View {
                 NumRow(label: "Social Security", value: $store.settings.ssPct)
                 NumRow(label: "Medicare", value: $store.settings.medPct)
                 NumRow(label: "Federal withholding (estimate)", value: $store.settings.fedPct)
+                NavigationLink("Calibrate from a paycheck…") {
+                    CalibrateFromPaycheckView(store: store)
+                }
+            }
+            Section("Deductions") {
+                NumRow(label: "401(k) pre-tax %", value: $store.settings.k401Pct)
+                NumRow(label: "Roth 401(k) %", value: $store.settings.rothPct)
+                NumRow(label: "Stock purchase %", value: $store.settings.stockPct)
+                NumRow(label: "Stock purchase $ / week", value: $store.settings.stockFlat)
+                NumRow(label: "Dues / other $ / week", value: $store.settings.duesFlat)
             }
         }
         .navigationTitle("Settings")
+    }
+}
+
+// MARK: - Calibrate taxes from a real paycheck
+
+struct CalibrateFromPaycheckView: View {
+    @ObservedObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var gross = 0.0
+    @State private var federal = 0.0
+    @State private var ss = 0.0
+    @State private var medicare = 0.0
+    @State private var illinois = 0.0
+    @State private var k401 = 0.0
+    @State private var roth = 0.0
+    @State private var stock = 0.0
+    @State private var dues = 0.0
+    @State private var netFromStub = 0.0
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Enter amounts from your earning statement. The app will set tax and deduction percentages so future estimates match.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Earnings") {
+                NumRow(label: "Gross pay", value: $gross)
+                NumRow(label: "Net deposit (optional check)", value: $netFromStub)
+            }
+            Section("Taxes") {
+                NumRow(label: "Federal W/H", value: $federal)
+                NumRow(label: "Social Security (FICA)", value: $ss)
+                NumRow(label: "Medicare", value: $medicare)
+                NumRow(label: "Illinois W/H", value: $illinois)
+            }
+            Section("Deductions") {
+                NumRow(label: "401(k) pre-tax", value: $k401)
+                NumRow(label: "Roth 401(k)", value: $roth)
+                NumRow(label: "Stock / ESPP", value: $stock)
+                NumRow(label: "Union dues / other", value: $dues)
+            }
+            Section {
+                Button("Apply to Settings") {
+                    var s = store.settings
+                    s.calibrate(
+                        gross: gross,
+                        federal: federal,
+                        socialSecurity: ss,
+                        medicare: medicare,
+                        illinois: illinois,
+                        k401: k401,
+                        roth: roth,
+                        stock: stock,
+                        dues: dues
+                    )
+                    store.settings = s
+                    dismiss()
+                }
+                .disabled(gross <= 0)
+            } footer: {
+                if gross > 0 {
+                    Text("Will set Fed \(pct(federal, base: max(gross - k401, 0.01)))%, SS \(pct(ss, base: gross))%, Med \(pct(medicare, base: gross))%, IL \(pct(illinois, base: max(gross - k401, 0.01)))%, 401k \(pct(k401, base: gross))%, Roth \(pct(roth, base: gross))%.")
+                        .font(.footnote)
+                }
+            }
+        }
+        .navigationTitle("From paycheck")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    func pct(_ amount: Double, base: Double) -> String {
+        guard base > 0 else { return "0" }
+        return String(format: "%.2f", amount / base * 100)
+    }
+}
+
+// MARK: - First-run / setup wizard
+
+struct SetupWizardView: View {
+    @ObservedObject var store: Store
+    @Binding var isPresented: Bool
+    @State private var step = 0
+
+    var body: some View {
+        Form {
+            if step == 0 {
+                Section("Hourly rate") {
+                    NumRow(label: "Pay rate ($)", value: $store.settings.rate)
+                    Text("From your earning statement, e.g. 25.27")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else if step == 1 {
+                Section("Your schedule") {
+                    ForEach(ScheduleMode.allCases) { mode in
+                        Button {
+                            var s = store.settings
+                            s.scheduleMode = mode
+                            mode.applyDefaults(to: &s)
+                            store.settings = s
+                        } label: {
+                            HStack(alignment: .top) {
+                                Image(systemName: store.settings.scheduleMode == mode ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(store.settings.scheduleMode == mode ? .green : .secondary)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(mode.title).foregroundStyle(.primary)
+                                    Text(mode.detail)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.leading)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Section("Deductions (optional)") {
+                    NumRow(label: "401(k) pre-tax %", value: $store.settings.k401Pct)
+                    NumRow(label: "Roth 401(k) %", value: $store.settings.rothPct)
+                    NumRow(label: "Stock purchase %", value: $store.settings.stockPct)
+                    NumRow(label: "Stock $ / week", value: $store.settings.stockFlat)
+                    NumRow(label: "Dues $ / week", value: $store.settings.duesFlat)
+                    Text("You can fine-tune taxes later with “Calibrate from a paycheck” in Settings.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .navigationTitle(step == 0 ? "Setup" : step == 1 ? "Schedule" : "Deductions")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Skip") { finish() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                if step < 2 {
+                    Button("Next") { step += 1 }
+                } else {
+                    Button("Done") { finish() }
+                }
+            }
+        }
+    }
+
+    func finish() {
+        store.settings.setupDone = true
+        isPresented = false
     }
 }
