@@ -29,7 +29,7 @@ enum ScheduleMode: String, Codable, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .mondayDouble:
-            return "Monday 1st shift is 2×. Other days: straight time up to your daily limit, then 1.5×."
+            return "All Monday hours are 2×. Other days: straight time up to your daily limit, then 1.5×."
         case .monFriSaturdayOT:
             return "No Monday double-time. Weekdays use your daily OT limit. All Saturday hours are 1.5×."
         }
@@ -215,10 +215,10 @@ func compute(day: DayEntry, index: Int, s: Settings) -> DayResult {
     switch s.scheduleMode {
     case .mondayDouble:
         if index == 0 {
-            // Monday: 1st shift all double time
-            r.dbl = r.first
-            r.regular = min(r.second, max(s.doubleLimit - r.first, 0))
-            r.over = r.second - r.regular
+            // Monday: all hours (both shifts) are double time
+            r.dbl = t
+            r.regular = 0
+            r.over = 0
         } else {
             let lim = r.second > 0 ? s.doubleLimit : s.singleLimit
             r.regular = min(t, lim)
